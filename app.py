@@ -113,6 +113,10 @@ def save_chat():
     if 'user_id' not in session:
         return jsonify({'error': 'Unauthorized'}), 401
     
+    # Skip saving if in incognito mode
+    if session.get('incognito_mode', False):
+        return jsonify({'status': 'skipped_incognito'})
+    
     try:
         data = request.json
         if not data or 'messages' not in data:
@@ -412,38 +416,54 @@ def logout():
     session.clear()
     return redirect(url_for('login'))
 
-@app.route('/ask', methods=['POST'])
-def ask():
+# Incognito mode endpoints
+@app.route('/toggle-incognito', methods=['POST'])
+def toggle_incognito():
     if 'user_id' not in session:
         return jsonify({'error': 'Unauthorized'}), 401
     
-    try:
-        data = request.json
-        user_msg = data.get('message')
-        is_incognito = data.get('incognito', False)
-        
-        if not user_msg:
-            return jsonify({'error': 'No message provided'}), 400
+    # Toggle incognito state in session
+    session['incognito_mode'] = not session.get('incognito_mode', False)
+    return jsonify({'incognito': session['incognito_mode']})
 
+@app.route('/incognito-status', methods=['GET'])
+def incognito_status():
+    if 'user_id' not in session:
+        return jsonify({'error': 'Unauthorized'}), 401
+    return jsonify({'incognito': session.get('incognito_mode', False)})
+
+@app.route('/ask', methods=['POST'])
+def ask():
+    # Check if user is logged in
+    if 'user_id' not in session:
+        return jsonify({'error': 'Not authenticated'}), 401
+    
+    try:
+        data = request.get_json()
+        if not data:
+            return jsonify({'error': 'No data provided'}), 400
+            
+        user_msg = data.get('message', '').strip()
+        if not user_msg:
+            return jsonify({'error': 'Message is required'}), 400
+        
         # Get AI response
         reply = ask_ai(user_msg)
         
-        # Only save if NOT incognito
-        if not is_incognito:
-            if chats_collection is not None:
-                try:
-                    chats_collection.insert_one({
-                        "user_id": session['user_id'],
-                        "user_message": user_msg,
-                        "bot_response": reply,
-                        "timestamp": datetime.datetime.utcnow(),
-                        "status": "active" # For recent chats list
-                    })
-                except Exception as e:
-                    print(f"Error saving chat: {e}")
+        # Save chat to database (skip if incognito mode)
+        if not session.get('incognito_mode', False) and chats_collection is not None:
+            try:
+                chats_collection.insert_one({
+                    "user_id": session['user_id'],
+                    "user_message": user_msg,
+                    "bot_response": reply,
+                    "timestamp": ObjectId().generation_time
+                })
+            except Exception as e:
+                print(f"Error saving chat: {e}")
         
         return jsonify({'reply': reply})
-            
+        
     except Exception as e:
         print(f"Chat error: {e}")
         return jsonify({'error': 'Failed to process message'}), 500

@@ -128,93 +128,6 @@ window.addEventListener('DOMContentLoaded', async () => {
 
 
 
-let isIncognito = false;
-
-// Toggle Incognito
-window.toggleIncognito = function () {
-    isIncognito = !isIncognito;
-
-    const badge = document.getElementById('incognitoBadge');
-    const btn = document.querySelector('.incognito-btn');
-    const body = document.body;
-
-    if (isIncognito) {
-        badge.style.display = 'block';
-        btn.style.borderColor = '#6366f1';
-        btn.style.color = '#6366f1';
-
-        // Show toast warning
-        const toast = document.createElement('div');
-        toast.textContent = "🕵️ Incognito Mode On: Chats will NOT be saved to database or history.";
-        toast.style.cssText = "position: fixed; top: 80px; left: 50%; transform: translateX(-50%); background: #374151; color: #fff; padding: 12px 24px; border-radius: 8px; z-index: 2000; animation: fadeIn 0.3s forwards;";
-        document.body.appendChild(toast);
-        setTimeout(() => toast.remove(), 4000);
-
-    } else {
-        badge.style.display = 'none';
-        btn.style.borderColor = 'var(--border-color)';
-        btn.style.color = 'var(--text-secondary)';
-    }
-};
-
-// Chat Interface Logic
-class ChatInterface {
-    constructor() {
-        this.isTyping = false;
-        this.messageHistory = [];
-        this.init();
-    }
-
-    async sendMessage() {
-        const input = document.getElementById('chatInput');
-        const message = input.value.trim();
-        const sendBtn = document.getElementById('sendButton');
-
-        if (!message || this.isTyping) return;
-
-        // Clear input
-        input.value = '';
-        this.autoResize(input);
-        sendBtn.disabled = true;
-
-        // Add user message
-        this.addMessage('user', message);
-        this.showTypingIndicator();
-        this.isTyping = true;
-
-        try {
-            const response = await fetch('/ask', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    message: message,
-                    incognito: isIncognito // Send flag
-                })
-            });
-
-            const data = await response.json();
-            this.removeTypingIndicator();
-
-            if (data.error) {
-                this.addMessage('bot', 'Sorry, I encountered an error: ' + data.error);
-            } else {
-                this.addMessage('bot', data.reply);
-            }
-
-        } catch (error) {
-            console.error('Error:', error);
-            this.removeTypingIndicator();
-            this.addMessage('bot', 'Sorry, I failed to connect to the server.');
-        } finally {
-            this.isTyping = false;
-            sendBtn.disabled = false;
-            // Focus input again
-            if (!isMobile()) input.focus();
-        }
-    }
-}
-
-
 // Custom renderer for code blocks
 
 const renderer = new marked.Renderer();
@@ -341,13 +254,21 @@ async function saveChatToStorage() {
 
 
 
-    // Also save to localStorage as backup/fast load
+    // Get user ID for user-specific storage
 
-    localStorage.setItem('currentChat', JSON.stringify(messages));
+    const userId = await getUserId();
+
+    if (!userId) return;
 
 
 
-    // Save to database
+    // Save to user-specific localStorage key
+
+    localStorage.setItem(`currentChat_${userId}`, JSON.stringify(messages));
+
+
+
+    // Save to database (will be skipped if incognito)
 
     try {
 
@@ -371,6 +292,32 @@ async function saveChatToStorage() {
 
 
 
+async function getUserId() {
+
+    try {
+
+        const response = await fetch('/user-info');
+
+        if (response.ok) {
+
+            const data = await response.json();
+
+            return data.user_id || data.email; // Use user_id or email as identifier
+
+        }
+
+    } catch (error) {
+
+        console.error('Error getting user ID:', error);
+
+    }
+
+    return null;
+
+}
+
+
+
 async function loadChatFromStorage() {
 
     // First try loading from database
@@ -387,7 +334,17 @@ async function loadChatFromStorage() {
 
                 displayMessages(data.messages);
 
-                localStorage.setItem('currentChat', JSON.stringify(data.messages));
+
+
+                // Save to user-specific localStorage
+
+                const userId = await getUserId();
+
+                if (userId) {
+
+                    localStorage.setItem(`currentChat_${userId}`, JSON.stringify(data.messages));
+
+                }
 
                 return;
 
@@ -403,21 +360,27 @@ async function loadChatFromStorage() {
 
 
 
-    // Fallback to localStorage
+    // Fallback to user-specific localStorage
 
-    const savedChat = localStorage.getItem('currentChat');
+    const userId = await getUserId();
 
-    if (savedChat) {
+    if (userId) {
 
-        try {
+        const savedChat = localStorage.getItem(`currentChat_${userId}`);
 
-            const messages = JSON.parse(savedChat);
+        if (savedChat) {
 
-            displayMessages(messages);
+            try {
 
-        } catch (error) {
+                const messages = JSON.parse(savedChat);
 
-            console.error('Error loading chat from storage:', error);
+                displayMessages(messages);
+
+            } catch (error) {
+
+                console.error('Error loading chat from storage:', error);
+
+            }
 
         }
 
