@@ -13,11 +13,11 @@ import base64
 load_dotenv()
 
 app = Flask(__name__)
-app.secret_key = os.getenv("FLASK_SECRET_KEY", "supersecretkey")
+app.secret_key = os.getenv("FLASK_SECRET_KEY")
 
 # MongoDB setup
 try:
-    client = MongoClient(os.getenv("MONGO_URI", "mongodb://localhost:27017/"))
+    client = MongoClient(os.getenv("MONGO_URI"))
     db = client.get_database("ai_assistant")
     users_collection = db.get_collection("users")
     chats_collection = db.get_collection("chats")
