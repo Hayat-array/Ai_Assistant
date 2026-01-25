@@ -23,9 +23,22 @@
         <div class="logo">
             <div class="logo-icon">AI</div>
             <div class="logo-text">Assistant</div>
+            <div id="incognitoBadge" class="incognito-badge"
+                style="display: none; background: #374151; color: #fff; padding: 2px 8px; border-radius: 12px; font-size: 11px; margin-left: 8px;">
+                Incognito</div>
         </div>
         <div style="display: flex; align-items: center;">
             <div class="header-buttons">
+                <button class="incognito-btn" onclick="toggleIncognito()" title="Incognito Mode"
+                    style="background: transparent; border: 1px solid var(--border-color); width: 36px; height: 36px; border-radius: 8px; cursor: pointer; margin-right: 8px; display: flex; align-items: center; justify-content: center; color: var(--text-secondary);">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M2 12h20"></path>
+                        <path d="M9.5 12c.5-5 7.5-5 8 0"></path>
+                        <path d="M4.5 12c.5-5 7.5-5 8 0"></path>
+                        <path d="M12 12v.01"></path>
+                    </svg>
+                </button>
                 <button class="settings-btn" onclick="toggleSettings()" title="Settings">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                         stroke-linecap="round" stroke-linejoin="round">
