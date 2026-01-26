@@ -1172,37 +1172,40 @@ body {
 
     /* Header adjustments */
     .header {
-        padding: 10px 12px;
+        padding: 8px 12px;
+        height: 60px;
     }
 
     .logo {
-        gap: 6px;
+        gap: 8px;
     }
 
     .logo-icon {
-        width: 28px;
-        height: 28px;
-        font-size: 12px;
+        width: 32px;
+        height: 32px;
+        font-size: 14px;
     }
 
     .logo-text {
         font-size: 16px;
+        display: block;
+        /* Force show text if possible */
     }
 
     .header-buttons {
-        gap: 8px;
+        gap: 6px;
     }
 
-    /* Hide text on mobile, show icons only */
+    /* Compact buttons on mobile */
     .new-chat-btn {
-        padding: 8px 12px;
+        padding: 6px 12px;
         font-size: 13px;
     }
 
     .settings-btn,
     .incognito-btn {
-        width: 32px;
-        height: 32px;
+        width: 34px;
+        height: 34px;
     }
 
     .settings-btn svg,
@@ -1213,66 +1216,64 @@ body {
 
     /* Main container adjustments */
     .main-container {
-        height: calc(100vh - 57px);
+        height: calc(100vh - 60px);
     }
 
     /* Sidebar adjustments */
     .sidebar {
-        width: 250px;
-        left: -250px;
-        top: 57px;
-    }
-
-    .sidebar.open {
-        left: 0;
+        width: 260px;
+        top: 60px;
     }
 
     .sidebar-toggle {
-        top: 67px;
-        left: 8px;
-        width: 36px;
-        height: 36px;
-    }
-
-    .sidebar-toggle.active {
-        left: 258px;
+        top: 70px;
     }
 
     .sidebar-backdrop {
-        top: 57px;
+        top: 60px;
     }
 
     /* Chat messages */
     .message {
-        padding: 12px 16px;
-        gap: 12px;
+        padding: 12px 14px;
+        gap: 10px;
     }
 
     .avatar {
-        width: 32px;
-        height: 32px;
+        width: 30px;
+        height: 30px;
         font-size: 12px;
     }
 
     .message-content {
-        font-size: 14px;
+        font-size: 14.5px;
+        /* Slightly legible size */
     }
 
-    /* Input container */
+    /* Input container - CRITICAL FIX */
     .input-container {
-        padding: 10px 12px;
+        padding: 8px 8px 12px;
+        /* More bottom padding for touch */
+    }
+
+    .input-wrapper {
+        padding: 4px 10px;
+        gap: 6px;
+        /* Reduced gap */
+        border-radius: 24px;
     }
 
     .chat-input {
-        font-size: 14px;
-        padding: 8px 14px;
-        min-height: 40px;
+        font-size: 15px;
+        padding: 8px 4px;
+        min-height: 36px;
     }
 
     .send-button,
-    .voice-btn {
-        width: 40px;
-        height: 40px;
+    .voice-btn,
+    .attach-btn {
+        width: 36px;
+        height: 36px;
     }
 
     .send-icon {
@@ -1285,98 +1286,69 @@ body {
         padding: 20px 16px;
     }
 
-    .welcome-icon {
-        width: 50px;
-        height: 50px;
-        font-size: 20px;
-        margin-bottom: 16px;
-    }
-
     .welcome-title {
-        font-size: 24px;
-        margin-bottom: 8px;
-    }
-
-    .welcome-subtitle {
-        font-size: 14px;
-        margin-bottom: 24px;
-    }
-
-    #greeting {
-        font-size: 20px;
-        margin-bottom: 12px;
-    }
-
-    /* Example prompts - single column on mobile */
-    .example-prompts {
-        grid-template-columns: 1fr;
-        gap: 12px;
-    }
-
-    .example-prompt {
-        padding: 16px;
-    }
-
-    .example-prompt-title {
-        font-size: 14px;
-    }
-
-    .example-prompt-text {
-        font-size: 12.5px;
-    }
-
-    /* Voice mode button */
-    .voice-mode-btn {
-        bottom: 80px;
-        right: 20px;
-        width: 50px;
-        height: 50px;
-    }
-
-    /* Settings modal */
-    .settings-content {
-        width: 95%;
-        max-width: 100%;
-    }
-
-    /* Code blocks */
-    .code-header {
-        padding: 6px 12px;
-        font-size: 0.75em;
-    }
-
-    .message-content pre code {
-        font-size: 0.85em;
-        padding: 12px;
-    }
-}
-
-/* Extra small devices */
-@media (max-width: 480px) {
-    .logo-text {
-        display: none;
-    }
-
-    .new-chat-btn {
-        padding: 8px;
-        font-size: 0;
-    }
-
-    .new-chat-btn::before {
-        content: '+';
-        font-size: 20px;
-        font-weight: 600;
-    }
-
-    .welcome-title {
-        font-size: 20px;
+        font-size: 22px;
     }
 
     #greeting {
         font-size: 18px;
     }
 
-    .message {
-        padding: 10px 12px;
+    .example-prompts {
+        grid-template-columns: 1fr;
+        gap: 10px;
+    }
+
+    /* Voice mode button */
+    .voice-mode-btn {
+        bottom: 90px;
+        right: 20px;
+        width: 50px;
+        height: 50px;
+    }
+}
+
+/* Extra small devices (Phones like iPhone SE) */
+@media (max-width: 480px) {
+    .header {
+        padding: 8px 10px;
+    }
+
+    .logo-text {
+        font-size: 15px;
+        /* Keep visible but smaller */
+    }
+
+    .new-chat-btn {
+        padding: 6px 10px;
+        font-size: 0;
+        /* Hide text */
+    }
+
+    .new-chat-btn::before {
+        content: '+';
+        font-size: 20px;
+        font-weight: 600;
+        line-height: 1;
+    }
+
+    .input-wrapper {
+        padding: 4px 8px;
+        gap: 4px;
+        /* Very tight gap */
+    }
+
+    /* Hide voice button on very small screens if needed, 
+       but keeping it is better. Reducing size helps. */
+    .voice-btn,
+    .attach-btn,
+    .send-button {
+        width: 32px;
+        height: 32px;
+    }
+
+    .logo-icon {
+        width: 28px;
+        height: 28px;
     }
 }
