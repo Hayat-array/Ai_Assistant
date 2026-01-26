@@ -497,10 +497,13 @@ function displayMessages(messages) {
 
 
     setTimeout(() => {
-
-        chatMessages.scrollTop = chatMessages.scrollHeight;
-
-    }, 100);
+        if (localStorage.getItem('autoScroll') !== 'false') {
+            chatMessages.scrollTo({
+                top: chatMessages.scrollHeight,
+                behavior: 'smooth'
+            });
+        }
+    }, 200);
 
 }
 
@@ -753,15 +756,13 @@ class ChatInterface {
 
 
     handleKeyDown(event) {
-
         if (event.key === 'Enter' && !event.shiftKey) {
+            // Check setting
+            if (localStorage.getItem('enterToSend') === 'false') return;
 
             event.preventDefault();
-
             this.sendMessage();
-
         }
-
     }
 
 
@@ -928,10 +929,13 @@ class ChatInterface {
 
 
         setTimeout(() => {
-
-            chatMessages.scrollTop = chatMessages.scrollHeight;
-
-        }, 100);
+            if (localStorage.getItem('autoScroll') !== 'false') {
+                chatMessages.scrollTo({
+                    top: chatMessages.scrollHeight,
+                    behavior: 'smooth'
+                });
+            }
+        }, 150);
 
 
 
@@ -1580,6 +1584,7 @@ function speakText(text, btn) {
 function saveChatToStorage() {
 
     const chatMessages = document.getElementById('chatMessages');
+    if (localStorage.getItem('saveHistory') === 'false') return;
 
     const messages = [];
 
@@ -2020,6 +2025,14 @@ function changeFontSize(size) {
 
     localStorage.setItem('fontSize', size);
 
+}
+
+function playNotificationSound() {
+    if (localStorage.getItem('sound') !== 'true') return;
+    try {
+        const audio = new Audio('/static/notification-bell-sound.mp3');
+        audio.play().catch(e => console.warn(e));
+    } catch (e) { console.error(e); }
 }
 
 
@@ -2916,61 +2929,4 @@ if (document.readyState === 'loading') {
 
 }
 
-// Sound Notification Logic
-function playNotificationSound() {
-    // Check if sound is enabled
-    if (localStorage.getItem('setting_sound') !== 'true') return;
 
-    try {
-        const audio = new Audio('/static/notification-bell-sound.mp3');
-        audio.play().catch(e => {
-            console.warn('Audio play was prevented by browser or file is missing:', e);
-        });
-    } catch (e) {
-        console.error('Audio initialization error', e);
-    }
-}
-
-// Settings Toggle Logic
-function toggleSetting(key) {
-    const current = localStorage.getItem('setting_' + key) === 'true';
-    const newValue = !current;
-    localStorage.setItem('setting_' + key, newValue);
-
-    // Update UI
-    const toggle = document.getElementById(key + 'Toggle');
-    if (toggle) {
-        if (newValue) toggle.classList.add('active');
-        else toggle.classList.remove('active');
-    }
-
-    console.log(`Setting ${key} toggled to ${newValue}`);
-}
-
-// Initialize Settings
-function loadSettings() {
-    const settings = ['sound', 'autoScroll', 'enterToSend', 'saveHistory'];
-    settings.forEach(key => {
-        const stored = localStorage.getItem('setting_' + key);
-        if (stored === 'true') {
-            const toggle = document.getElementById(key + 'Toggle');
-            if (toggle) toggle.classList.add('active');
-        } else if (stored === 'false') {
-            const toggle = document.getElementById(key + 'Toggle');
-            if (toggle) toggle.classList.remove('active');
-        } else {
-            if (key === 'sound') {
-                localStorage.setItem('setting_sound', 'true');
-                const toggle = document.getElementById('soundToggle');
-                if (toggle) toggle.classList.add('active');
-            }
-        }
-    });
-}
-
-// Initialize settings when global listener fires
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', loadSettings);
-} else {
-    loadSettings();
-}
