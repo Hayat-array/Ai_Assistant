@@ -14,6 +14,8 @@ load_dotenv()
 
 import io
 import PyPDF2
+from otp_service import OTPService
+from multimodal_service import MultimodalService
 
 app = Flask(__name__)
 app.secret_key = os.getenv("FLASK_SECRET_KEY")
@@ -33,7 +35,47 @@ except Exception as e:
     print(f"MongoDB connection error: {e}")
     # Fallback to in-memory storage for development
     users_collection = None
+    users_collection = None
     chats_collection = None
+
+# Prevent caching of sensitive pages (solving back button issue)
+@app.after_request
+def add_header(response):
+    """
+    Add headers to both force latest IE rendering engine or Chrome Frame,
+    and also to cache the rendered page for 10 minutes.
+    """
+    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    return response
+
+# Initialize OTP Service
+try:
+    otp_service = OTPService(
+        mongo_uri=os.getenv("MONGO_URI_EMAIL"),
+        sender_email=os.getenv("EMAIL_SENDER"),
+        app_password=os.getenv("EMAIL_PASSWORD"),
+        otp_length=6,
+        expiry_minutes=5
+    )
+    print("OTP Service initialized successfully!")
+except Exception as e:
+    print(f"OTP Service initialization error: {e}")
+    otp_service = None
+
+# Initialize Multimodal Service
+try:
+    gemini_api_key = os.getenv("GEMINI_API_KEY")
+    if gemini_api_key:
+        multimodal_service = MultimodalService(api_key=gemini_api_key)
+        print("Multimodal Service initialized successfully!")
+    else:
+        multimodal_service = None
+        print("Gemini API key not found - multimodal features disabled")
+except Exception as e:
+    print(f"Multimodal Service initialization error: {e}")
+    multimodal_service = None
 
 # Perplexity AI integration
 def ask_perplexity(user_input, conversation_history=None):
@@ -388,6 +430,238 @@ def login():
         
     return render_template('login.html')
 
+# ----------------------
+# OTP Verification Endpoints
+# ----------------------
+
+@app.route('/api/send-signup-otp', methods=['POST'])
+def send_signup_otp():
+    """Send OTP for email verification during signup"""
+    try:
+        data = request.get_json()
+        email = data.get('email', '').strip().lower()
+        
+        if not email:
+            return jsonify({'error': 'Email is required'}), 400
+        
+        if '@' not in email or '.' not in email:
+            return jsonify({'error': 'Invalid email format'}), 400
+        
+        # Check if email already exists
+        if users_collection is not None:
+            if users_collection.find_one({"email": email}):
+                return jsonify({'error': 'Email already registered'}), 409
+        
+        # Send OTP
+        if otp_service:
+            otp = otp_service.create_otp(email, purpose="signup")
+            if otp:
+                return jsonify({'message': 'OTP sent successfully to your email'}), 200
+            else:
+                return jsonify({'error': 'Failed to send OTP email'}), 500
+        else:
+            return jsonify({'error': 'OTP service not available'}), 503
+            
+    except Exception as e:
+        print(f"Send signup OTP error: {e}")
+        return jsonify({'error': 'Server error occurred'}), 500
+
+@app.route('/api/verify-signup-otp', methods=['POST'])
+def verify_signup_otp():
+    """Verify OTP and complete signup"""
+    try:
+        data = request.get_json()
+        email = data.get('email', '').strip().lower()
+        otp = data.get('otp', '').strip()
+        name = data.get('name', '').strip()
+        father_name = data.get('father_name', '').strip()
+        password = data.get('password', '')
+        
+        # Validate inputs
+        if not all([email, otp, name, father_name, password]):
+            return jsonify({'error': 'All fields are required'}), 400
+        
+        if len(password) < 6:
+            return jsonify({'error': 'Password must be at least 6 characters'}), 400
+        
+        # Verify OTP
+        if otp_service:
+            result = otp_service.verify_otp(email, otp, purpose="signup")
+            if not result['success']:
+                return jsonify({'error': result['message']}), 400
+        else:
+            return jsonify({'error': 'OTP service not available'}), 503
+        
+        # Create user account
+        if users_collection is not None:
+            # Double-check email doesn't exist
+            if users_collection.find_one({"email": email}):
+                return jsonify({'error': 'Email already registered'}), 409
+            
+            # Hash password and create user
+            hashed_password = generate_password_hash(password)
+            result = users_collection.insert_one({
+                "name": name,
+                "father_name": father_name,
+                "email": email,
+                "password": hashed_password,
+                "email_verified": True,
+                "created_at": datetime.datetime.utcnow()
+            })
+            
+            if result.inserted_id:
+                return jsonify({'message': 'Account created successfully'}), 201
+        
+        return jsonify({'error': 'Failed to create account'}), 500
+        
+    except Exception as e:
+        print(f"Verify signup OTP error: {e}")
+        return jsonify({'error': 'Server error occurred'}), 500
+
+@app.route('/api/send-password-reset-otp', methods=['POST'])
+def send_password_reset_otp():
+    """Send OTP for password reset"""
+    try:
+        data = request.get_json()
+        email = data.get('email', '').strip().lower()
+        
+        if not email:
+            return jsonify({'error': 'Email is required'}), 400
+        
+        # Check if user exists
+        if users_collection is not None:
+            user = users_collection.find_one({"email": email})
+            if not user:
+                return jsonify({'error': 'No account found with this email'}), 404
+        else:
+            return jsonify({'error': 'Database not available'}), 500
+        
+        # Send OTP
+        if otp_service:
+            otp = otp_service.create_otp(email, purpose="password_reset")
+            if otp:
+                return jsonify({'message': 'OTP sent successfully to your email'}), 200
+            else:
+                return jsonify({'error': 'Failed to send OTP email'}), 500
+        else:
+            return jsonify({'error': 'OTP service not available'}), 503
+            
+    except Exception as e:
+        print(f"Send password reset OTP error: {e}")
+        return jsonify({'error': 'Server error occurred'}), 500
+
+@app.route('/api/verify-password-reset-otp', methods=['POST'])
+def verify_password_reset_otp():
+    """Verify OTP and reset password"""
+    try:
+        data = request.get_json()
+        email = data.get('email', '').strip().lower()
+        otp = data.get('otp', '').strip()
+        new_password = data.get('new_password', '').strip()
+        
+        if not all([email, otp, new_password]):
+            return jsonify({'error': 'All fields are required'}), 400
+        
+        if len(new_password) < 6:
+            return jsonify({'error': 'Password must be at least 6 characters'}), 400
+        
+        # Verify OTP
+        if otp_service:
+            result = otp_service.verify_otp(email, otp, purpose="password_reset")
+            if not result['success']:
+                return jsonify({'error': result['message']}), 400
+        else:
+            return jsonify({'error': 'OTP service not available'}), 503
+        
+        # Update password
+        if users_collection is not None:
+            hashed_password = generate_password_hash(new_password)
+            update_result = users_collection.update_one(
+                {"email": email},
+                {"$set": {"password": hashed_password}}
+            )
+            
+            if update_result.modified_count > 0:
+                return jsonify({'message': 'Password reset successful'}), 200
+            else:
+                return jsonify({'error': 'Failed to update password'}), 500
+        
+        return jsonify({'error': 'Database not available'}), 500
+        
+    except Exception as e:
+        print(f"Verify password reset OTP error: {e}")
+        return jsonify({'error': 'Server error occurred'}), 500
+
+@app.route('/api/send-admin-recovery-otp', methods=['POST'])
+def send_admin_recovery_otp():
+    """Send OTP for admin emergency recovery"""
+    try:
+        data = request.get_json()
+        admin_email = os.getenv("ADMIN_EMAIL", os.getenv("EMAIL_SENDER"))
+        
+        if not admin_email:
+            return jsonify({'error': 'Admin email not configured'}), 500
+        
+        # Send OTP to admin email
+        if otp_service:
+            otp = otp_service.create_otp(admin_email, purpose="admin_recovery")
+            if otp:
+                return jsonify({
+                    'message': f'OTP sent to admin email ({admin_email[:3]}***{admin_email.split("@")[1]})'
+                }), 200
+            else:
+                return jsonify({'error': 'Failed to send OTP email'}), 500
+        else:
+            return jsonify({'error': 'OTP service not available'}), 503
+            
+    except Exception as e:
+        print(f"Send admin recovery OTP error: {e}")
+        return jsonify({'error': 'Server error occurred'}), 500
+
+@app.route('/api/verify-admin-recovery-otp', methods=['POST'])
+def verify_admin_recovery_otp():
+    """Verify OTP and return admin recovery code"""
+    try:
+        data = request.get_json()
+        otp = data.get('otp', '').strip()
+        admin_name = data.get('admin_name', '').strip()
+        admin_dob = data.get('admin_dob', '').strip()
+        admin_aadhar = data.get('admin_aadhar', '').strip()
+        
+        if not all([otp, admin_name, admin_dob, admin_aadhar]):
+            return jsonify({'error': 'All fields are required'}), 400
+        
+        # Verify personal information
+        STORED_ADMIN_NAME = os.getenv("ADMIN_NAME", "")
+        STORED_ADMIN_DOB = os.getenv("ADMIN_DOB", "")
+        STORED_ADMIN_AADHAR_LAST4 = os.getenv("ADMIN_AADHAR_LAST4", "")
+        
+        if not (admin_name.lower() == STORED_ADMIN_NAME.lower() and 
+                admin_dob == STORED_ADMIN_DOB and 
+                admin_aadhar == STORED_ADMIN_AADHAR_LAST4):
+            return jsonify({'error': 'Personal information does not match our records'}), 401
+        
+        # Verify OTP
+        admin_email = os.getenv("ADMIN_EMAIL", os.getenv("EMAIL_SENDER"))
+        if otp_service:
+            result = otp_service.verify_otp(admin_email, otp, purpose="admin_recovery")
+            if not result['success']:
+                return jsonify({'error': result['message']}), 400
+        else:
+            return jsonify({'error': 'OTP service not available'}), 503
+        
+        # Return recovery code
+        recovery_code = os.getenv("ADMIN_RECOVERY_CODE", "")
+        return jsonify({
+            'message': 'Verification successful! Here is your Recovery Code:',
+            'recovery_code': recovery_code,
+            'note': 'Use this code on the Admin Recovery page to reveal your credentials.'
+        }), 200
+        
+    except Exception as e:
+        print(f"Verify admin recovery OTP error: {e}")
+        return jsonify({'error': 'Server error occurred'}), 500
+
 @app.route('/signup', methods=['GET', 'POST'])
 def signup():
     if request.method == 'POST':
@@ -470,35 +744,80 @@ def ask():
         if request.content_type and 'multipart/form-data' in request.content_type:
             user_msg = request.form.get('message', '').strip()
             
-            # Process files
+            # Process files with multimodal AI
             file_context = ""
             if 'files' in request.files:
                 uploaded_files = request.files.getlist('files')
-                for file in uploaded_files:
-                    if file.filename == '':
-                        continue
-                        
-                    filename = file.filename.lower()
-                    
-                    if filename.endswith('.pdf'):
-                        try:
-                            pdf_reader = PyPDF2.PdfReader(file)
-                            text = ""
-                            for page in pdf_reader.pages:
-                                text += page.extract_text() + "\n"
+                
+                # Use multimodal service if available
+                if multimodal_service and uploaded_files:
+                    try:
+                        # Process each file
+                        for file in uploaded_files:
+                            if file.filename == '':
+                                continue
                             
-                            file_context += f"\n\n[Content from PDF '{file.filename}':]\n{text}\n[End of PDF content]\n"
-                        except Exception as e:
-                            print(f"Error reading PDF {file.filename}: {e}")
-                            file_context += f"\n[Error reading PDF '{file.filename}']\n"
+                            # Read file data
+                            file_data = file.read()
+                            filename = file.filename
+                            
+                            # Get user's prompt or use default
+                            prompt = user_msg if user_msg else "Analyze this file and describe what you see/find."
+                            
+                            # Process file with Gemini AI
+                            ai_response = multimodal_service.process_file(file_data, prompt, filename)
+                            
+                            file_context += f"\n\n**File: {filename}**\n{ai_response}\n"
+                        
+                        # If we processed files, use that as the response
+                        if file_context:
+                            reply = file_context.strip()
+                            
+                            # Save and return
+                            chat_id = None
+                            if not session.get('incognito_mode', False) and chats_collection is not None:
+                                try:
+                                    result = chats_collection.insert_one({
+                                        "user_id": session['user_id'],
+                                        "user_message": user_msg or "[File upload]",
+                                        "bot_response": reply,
+                                        "timestamp": ObjectId().generation_time
+                                    })
+                                    chat_id = str(result.inserted_id)
+                                except Exception as e:
+                                    print(f"Error saving chat: {e}")
+                            
+                            return jsonify({'reply': reply, 'chat_id': chat_id})
                     
-                    elif filename.endswith(('.png', '.jpg', '.jpeg', '.gif', '.webp')):
-                        # Since we can't process images with the current text model,
-                        # we'll just acknowledge the image upload
-                        file_context += f"\n\n[User uploaded an image: '{file.filename}']\n(Note: I can see the filename but I cannot process the visual content of images directly yet. Please describe what's in the image if you need help with it.)\n"
+                    except Exception as e:
+                        print(f"Error processing files with multimodal AI: {e}")
+                        file_context = f"\n\nError processing files: {str(e)}\n"
+                
+                # Fallback to old PDF processing if multimodal service not available
+                else:
+                    for file in uploaded_files:
+                        if file.filename == '':
+                            continue
+                            
+                        filename = file.filename.lower()
+                        
+                        if filename.endswith('.pdf'):
+                            try:
+                                pdf_reader = PyPDF2.PdfReader(file)
+                                text = ""
+                                for page in pdf_reader.pages:
+                                    text += page.extract_text() + "\n"
+                                
+                                file_context += f"\n\n[Content from PDF '{file.filename}':]\n{text}\n[End of PDF content]\n"
+                            except Exception as e:
+                                print(f"Error reading PDF {file.filename}: {e}")
+                                file_context += f"\n[Error reading PDF '{file.filename}']\n"
+                        
+                        else:
+                            file_context += f"\n\n[User uploaded: '{file.filename}']\n(Multimodal AI not available. Please enable Gemini API to process images, videos, and audio.)\n"
             
-            # Append file context to user message
-            if file_context:
+            # Append file context to user message if using text AI
+            if file_context and not multimodal_service:
                 user_msg += file_context
                 
         else:

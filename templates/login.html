@@ -412,6 +412,10 @@
                     // Show success message
                     successMsg.style.display = 'block';
 
+                    // Set flag to clear chat history for fresh login
+                    // This ensures new login = new chat, but refresh = keep chat
+                    sessionStorage.setItem('shouldClearChat', 'true');
+
                     // Redirect after short delay
                     setTimeout(() => {
                         window.location.href = '/';

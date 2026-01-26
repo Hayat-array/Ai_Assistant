@@ -116,7 +116,17 @@ window.addEventListener('DOMContentLoaded', async () => {
 
             loadSettings(); // Load user settings
 
-            loadChatFromStorage(); // Load saved chat
+            // Check if this is a fresh login or a reload
+            if (sessionStorage.getItem('shouldClearChat') === 'true') {
+                // Fresh login - clear previous chat history
+                console.log('Fresh login detected - clearing stored chat');
+                clearChatFromStorage();
+                sessionStorage.removeItem('shouldClearChat');
+            } else {
+                // Page reload or navigation - restore chat
+                console.log('Reload detected - restoring chat');
+                loadChatFromStorage();
+            }
 
             console.log('Chat interface initialized');
 
@@ -127,14 +137,16 @@ window.addEventListener('DOMContentLoaded', async () => {
 });
 
 // Clear chat when user leaves the page
-window.addEventListener('beforeunload', async () => {
-    if (window.chat) {
-        const userId = await getUserId();
-        if (userId) {
-            localStorage.removeItem(`currentChat_${userId}`);
+// function to clear chat from storage (helper)
+async function clearChatFromStorage() {
+    // Clear ALL chat histories to ensure fresh start for any user
+    Object.keys(localStorage).forEach(key => {
+        if (key.startsWith('currentChat_')) {
+            localStorage.removeItem(key);
         }
-    }
-});
+    });
+}
+// Removed beforeunload listener to allow chat persistence on refresh
 
 
 
