@@ -787,7 +787,7 @@ def ask():
                             file_context += f"\n[Error reading Text file '{file.filename}']\n"
 
                     else:
-                        file_context += f"\n\n[User uploaded: '{file.filename}']\n(Perplexity API only supports text-based files like PDF, DOCX, TXT. Images/Video are not supported.)\n"
+                        file_context += f"\n\n[User uploaded: '{file.filename}']\n(I am currently unable to see or analyze images and videos. Please upload a document or ask me a question.)\n"
             
             # Append file context to user message
             if file_context:
