@@ -20,6 +20,15 @@ except ImportError:
     docx = None
 from otp_service import OTPService
 
+# Import ML Knowledge Service
+try:
+    from ml_knowledge_service import get_ml_service
+    ML_ENABLED = True
+    print("ML Knowledge Service enabled")
+except Exception as e:
+    ML_ENABLED = False
+    print(f"ML Knowledge Service disabled: {e}")
+
 
 app = Flask(__name__)
 app.secret_key = os.getenv("FLASK_SECRET_KEY")
@@ -802,6 +811,34 @@ def ask():
         if not user_msg:
             return jsonify({'error': 'Message is required'}), 400
         
+        # ML Knowledge Enhancement (if enabled and not incognito)
+        knowledge_used = False
+        if ML_ENABLED and not session.get('incognito_mode', False):
+            try:
+                ml_service = get_ml_service()
+                user_id = str(session['user_id'])
+                
+                # Search for similar past conversations
+                similar_convos = ml_service.search_similar_conversations(
+                    query=user_msg,
+                    user_id=user_id,
+                    top_k=3,
+                    min_similarity=0.7
+                )
+                
+                # Enhance prompt if relevant context found
+                if similar_convos:
+                    user_msg = ml_service.enhance_prompt_with_context(
+                        user_query=user_msg,
+                        similar_conversations=similar_convos,
+                        max_context_length=3
+                    )
+                    knowledge_used = True
+                    print(f"Enhanced prompt with {len(similar_convos)} similar conversations")
+            except Exception as e:
+                print(f"ML Knowledge error (non-critical): {e}")
+                # Continue without ML enhancement
+        
         # Get AI response
         reply = ask_ai(user_msg)
         
@@ -819,7 +856,25 @@ def ask():
             except Exception as e:
                 print(f"Error saving chat: {e}")
         
-        return jsonify({'reply': reply, 'chat_id': chat_id})
+        # Store conversation in ML knowledge base (if enabled and not incognito)
+        if ML_ENABLED and not session.get('incognito_mode', False):
+            try:
+                ml_service = get_ml_service()
+                user_id = str(session['user_id'])
+                
+                # Extract original user message (without ML enhancement)
+                original_msg = data.get('message', '').strip() if request.content_type and 'application/json' in request.content_type else request.form.get('message', '').strip()
+                
+                ml_service.store_conversation(
+                    user_id=user_id,
+                    user_message=original_msg,
+                    bot_response=reply
+                )
+                print(f"Stored conversation in ML knowledge base")
+            except Exception as e:
+                print(f"Error storing in ML knowledge base (non-critical): {e}")
+        
+        return jsonify({'reply': reply, 'chat_id': chat_id, 'knowledge_used': knowledge_used})
         
     except Exception as e:
         print(f"Chat error: {e}")
