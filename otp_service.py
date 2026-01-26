@@ -34,7 +34,7 @@ class OTPService:
         # Initialize database connection
         try:
             self.client = MongoClient(mongo_uri, serverSelectionTimeoutMS=5000)
-            self.db = self.client["otp_system"]
+            self.db = self.client["ai_assistant"]
             self.otp_collection = self.db["otp_codes"]
             
             # Create indexes for automatic expiry and email lookup
