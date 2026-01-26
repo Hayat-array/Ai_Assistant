@@ -15,7 +15,7 @@ load_dotenv()
 import io
 import PyPDF2
 from otp_service import OTPService
-from multimodal_service import MultimodalService
+
 
 app = Flask(__name__)
 app.secret_key = os.getenv("FLASK_SECRET_KEY")
@@ -64,18 +64,7 @@ except Exception as e:
     print(f"OTP Service initialization error: {e}")
     otp_service = None
 
-# Initialize Multimodal Service
-try:
-    gemini_api_key = os.getenv("GEMINI_API_KEY")
-    if gemini_api_key:
-        multimodal_service = MultimodalService(api_key=gemini_api_key)
-        print("Multimodal Service initialized successfully!")
-    else:
-        multimodal_service = None
-        print("Gemini API key not found - multimodal features disabled")
-except Exception as e:
-    print(f"Multimodal Service initialization error: {e}")
-    multimodal_service = None
+
 
 # Perplexity AI integration
 def ask_perplexity(user_input, conversation_history=None):
@@ -749,75 +738,30 @@ def ask():
             if 'files' in request.files:
                 uploaded_files = request.files.getlist('files')
                 
-                # Use multimodal service if available
-                if multimodal_service and uploaded_files:
-                    try:
-                        # Process each file
-                        for file in uploaded_files:
-                            if file.filename == '':
-                                continue
-                            
-                            # Read file data
-                            file_data = file.read()
-                            filename = file.filename
-                            
-                            # Get user's prompt or use default
-                            prompt = user_msg if user_msg else "Analyze this file and describe what you see/find."
-                            
-                            # Process file with Gemini AI
-                            ai_response = multimodal_service.process_file(file_data, prompt, filename)
-                            
-                            file_context += f"\n\n**File: {filename}**\n{ai_response}\n"
+                # Process files (PDF text extraction only)
+                for file in uploaded_files:
+                    if file.filename == '':
+                        continue
                         
-                        # If we processed files, use that as the response
-                        if file_context:
-                            reply = file_context.strip()
-                            
-                            # Save and return
-                            chat_id = None
-                            if not session.get('incognito_mode', False) and chats_collection is not None:
-                                try:
-                                    result = chats_collection.insert_one({
-                                        "user_id": session['user_id'],
-                                        "user_message": user_msg or "[File upload]",
-                                        "bot_response": reply,
-                                        "timestamp": ObjectId().generation_time
-                                    })
-                                    chat_id = str(result.inserted_id)
-                                except Exception as e:
-                                    print(f"Error saving chat: {e}")
-                            
-                            return jsonify({'reply': reply, 'chat_id': chat_id})
+                    filename = file.filename.lower()
                     
-                    except Exception as e:
-                        print(f"Error processing files with multimodal AI: {e}")
-                        file_context = f"\n\nError processing files: {str(e)}\n"
-                
-                # Fallback to old PDF processing if multimodal service not available
-                else:
-                    for file in uploaded_files:
-                        if file.filename == '':
-                            continue
+                    if filename.endswith('.pdf'):
+                        try:
+                            pdf_reader = PyPDF2.PdfReader(file)
+                            text = ""
+                            for page in pdf_reader.pages:
+                                text += page.extract_text() + "\n"
                             
-                        filename = file.filename.lower()
-                        
-                        if filename.endswith('.pdf'):
-                            try:
-                                pdf_reader = PyPDF2.PdfReader(file)
-                                text = ""
-                                for page in pdf_reader.pages:
-                                    text += page.extract_text() + "\n"
-                                
-                                file_context += f"\n\n[Content from PDF '{file.filename}':]\n{text}\n[End of PDF content]\n"
-                            except Exception as e:
-                                print(f"Error reading PDF {file.filename}: {e}")
-                                file_context += f"\n[Error reading PDF '{file.filename}']\n"
-                        
-                        else:
-                            file_context += f"\n\n[User uploaded: '{file.filename}']\n(Multimodal AI not available. Please enable Gemini API to process images, videos, and audio.)\n"
+                            file_context += f"\n\n[Content from PDF '{file.filename}':]\n{text}\n[End of PDF content]\n"
+                        except Exception as e:
+                            print(f"Error reading PDF {file.filename}: {e}")
+                            file_context += f"\n[Error reading PDF '{file.filename}']\n"
+                    
+                    else:
+                        file_context += f"\n\n[User uploaded: '{file.filename}']\n(Image/Video/Audio analysis is currently disabled.)\n"
             
-            # Append file context to user message if using text AI
-            if file_context and not multimodal_service:
+            # Append file context to user message
+            if file_context:
                 user_msg += file_context
                 
         else:
