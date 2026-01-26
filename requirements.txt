@@ -6,3 +6,5 @@ dnspython
 werkzeug
 gunicorn
 PyPDF2
+google-generativeai
+pillow
