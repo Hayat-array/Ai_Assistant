@@ -14,6 +14,10 @@ load_dotenv()
 
 import io
 import PyPDF2
+try:
+    import docx
+except ImportError:
+    docx = None
 from otp_service import OTPService
 
 
@@ -738,13 +742,14 @@ def ask():
             if 'files' in request.files:
                 uploaded_files = request.files.getlist('files')
                 
-                # Process files (PDF text extraction only)
+                # Process files (Text extraction for PDF/DOCX/TXT)
                 for file in uploaded_files:
                     if file.filename == '':
                         continue
                         
                     filename = file.filename.lower()
                     
+                    # PDF Handling
                     if filename.endswith('.pdf'):
                         try:
                             pdf_reader = PyPDF2.PdfReader(file)
@@ -757,8 +762,32 @@ def ask():
                             print(f"Error reading PDF {file.filename}: {e}")
                             file_context += f"\n[Error reading PDF '{file.filename}']\n"
                     
+                    # DOCX Handling
+                    elif filename.endswith('.docx'):
+                        if docx:
+                            try:
+                                doc = docx.Document(file)
+                                text = "\n".join([para.text for para in doc.paragraphs])
+                                file_context += f"\n\n[Content from DOCX '{file.filename}':]\n{text}\n[End of DOCX content]\n"
+                            except Exception as e:
+                                print(f"Error reading DOCX {file.filename}: {e}")
+                                file_context += f"\n[Error reading DOCX '{file.filename}']\n"
+                        else:
+                            file_context += f"\n\n[DOCX '{file.filename}' detected but python-docx not installed]\n"
+
+                    # Text File Handling
+                    elif filename.endswith('.txt') or filename.endswith('.md') or filename.endswith('.py') or filename.endswith('.js') or filename.endswith('.html') or filename.endswith('.css'):
+                        try:
+                            # Read text content
+                            file.seek(0) # Reset pointer just in case
+                            text = file.read().decode('utf-8', errors='ignore')
+                            file_context += f"\n\n[Content from Text File '{file.filename}':]\n{text}\n[End of file content]\n"
+                        except Exception as e:
+                            print(f"Error reading Text file {file.filename}: {e}")
+                            file_context += f"\n[Error reading Text file '{file.filename}']\n"
+
                     else:
-                        file_context += f"\n\n[User uploaded: '{file.filename}']\n(Image/Video/Audio analysis is currently disabled.)\n"
+                        file_context += f"\n\n[User uploaded: '{file.filename}']\n(Perplexity API only supports text-based files like PDF, DOCX, TXT. Images/Video are not supported.)\n"
             
             # Append file context to user message
             if file_context:
