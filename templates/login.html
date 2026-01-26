@@ -5,6 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AI Assistant - Login</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='Assistant.png') }}">
     <style>
         * {
             margin: 0;
@@ -327,6 +328,8 @@
 
             <div class="link-section">
                 <p>Don't have an account? <a href="signup">Create account</a></p>
+                <p style="margin-top: 8px;"><a href="{{ url_for('admin_login') }}"
+                        style="color: #9ca3af; font-size: 0.75rem;">Admin Access</a></p>
             </div>
         </div>
 

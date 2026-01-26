@@ -5,3 +5,4 @@ requests
 dnspython
 werkzeug
 gunicorn
+PyPDF2

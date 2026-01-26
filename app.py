@@ -12,6 +12,9 @@ import base64
 # Load environment variables
 load_dotenv()
 
+import io
+import PyPDF2
+
 app = Flask(__name__)
 app.secret_key = os.getenv("FLASK_SECRET_KEY")
 
@@ -180,6 +183,30 @@ def clear_chat():
         )
         return jsonify({'status': 'success'})
     except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/delete-chat/<chat_id>', methods=['DELETE'])
+def delete_chat(chat_id):
+    if 'user_id' not in session:
+        return jsonify({'error': 'Unauthorized'}), 401
+        
+    try:
+        from bson.objectid import ObjectId
+        user_id = session['user_id']
+        
+        # Delete the specific chat (only if it belongs to the user)
+        result = chats_collection.delete_one({
+            "_id": ObjectId(chat_id),
+            "user_id": user_id
+        })
+        
+        if result.deleted_count > 0:
+            return jsonify({'status': 'success', 'message': 'Chat deleted'})
+        else:
+            return jsonify({'error': 'Chat not found or unauthorized'}), 404
+            
+    except Exception as e:
+        print(f"Error deleting chat: {e}")
         return jsonify({'error': str(e)}), 500
 
 # Use Perplexity as the main AI function
@@ -439,30 +466,68 @@ def ask():
         return jsonify({'error': 'Not authenticated'}), 401
     
     try:
-        data = request.get_json()
-        if not data:
-            return jsonify({'error': 'No data provided'}), 400
+        # Handle both JSON and multipart/form-data
+        if request.content_type and 'multipart/form-data' in request.content_type:
+            user_msg = request.form.get('message', '').strip()
             
-        user_msg = data.get('message', '').strip()
+            # Process files
+            file_context = ""
+            if 'files' in request.files:
+                uploaded_files = request.files.getlist('files')
+                for file in uploaded_files:
+                    if file.filename == '':
+                        continue
+                        
+                    filename = file.filename.lower()
+                    
+                    if filename.endswith('.pdf'):
+                        try:
+                            pdf_reader = PyPDF2.PdfReader(file)
+                            text = ""
+                            for page in pdf_reader.pages:
+                                text += page.extract_text() + "\n"
+                            
+                            file_context += f"\n\n[Content from PDF '{file.filename}':]\n{text}\n[End of PDF content]\n"
+                        except Exception as e:
+                            print(f"Error reading PDF {file.filename}: {e}")
+                            file_context += f"\n[Error reading PDF '{file.filename}']\n"
+                    
+                    elif filename.endswith(('.png', '.jpg', '.jpeg', '.gif', '.webp')):
+                        # Since we can't process images with the current text model,
+                        # we'll just acknowledge the image upload
+                        file_context += f"\n\n[User uploaded an image: '{file.filename}']\n(Note: I can see the filename but I cannot process the visual content of images directly yet. Please describe what's in the image if you need help with it.)\n"
+            
+            # Append file context to user message
+            if file_context:
+                user_msg += file_context
+                
+        else:
+            data = request.get_json()
+            if not data:
+                return jsonify({'error': 'No data provided'}), 400
+            user_msg = data.get('message', '').strip()
+
         if not user_msg:
             return jsonify({'error': 'Message is required'}), 400
         
         # Get AI response
         reply = ask_ai(user_msg)
         
+        chat_id = None
         # Save chat to database (skip if incognito mode)
         if not session.get('incognito_mode', False) and chats_collection is not None:
             try:
-                chats_collection.insert_one({
+                result = chats_collection.insert_one({
                     "user_id": session['user_id'],
                     "user_message": user_msg,
                     "bot_response": reply,
                     "timestamp": ObjectId().generation_time
                 })
+                chat_id = str(result.inserted_id)
             except Exception as e:
                 print(f"Error saving chat: {e}")
         
-        return jsonify({'reply': reply})
+        return jsonify({'reply': reply, 'chat_id': chat_id})
         
     except Exception as e:
         print(f"Chat error: {e}")
@@ -476,9 +541,13 @@ def chat_history():
     try:
         if chats_collection is not None:
             chats = list(chats_collection.find(
-                {"user_id": session['user_id']},
-                {"_id": 0, "user_message": 1, "bot_response": 1, "timestamp": 1}
+                {"user_id": session['user_id']}
             ).sort("timestamp", -1).limit(50))
+            
+            # Convert ObjectId to string for each chat
+            for chat in chats:
+                chat['_id'] = str(chat['_id'])
+                
             return jsonify({'chats': chats})
         return jsonify({'chats': []})
     except Exception as e:
@@ -497,6 +566,178 @@ def user_info():
     })
 
 
+
+# Admin access decorator
+def admin_required(f):
+    from functools import wraps
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if not session.get('is_admin_mode'):
+            return redirect(url_for('admin_login'))
+        return f(*args, **kwargs)
+    return decorated_function
+
+@app.route('/admin-login', methods=['GET', 'POST'])
+def admin_login():
+    if request.method == 'POST':
+        admin_key = request.form.get('admin_key', '')
+        password = request.form.get('password', '')
+        
+        # Get admin credentials from env or use default (Not recommended for production)
+        SERVER_ADMIN_KEY = os.getenv("ADMIN_KEY", "admin_secret_key") 
+        SERVER_ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin_password123")
+        
+        if admin_key == SERVER_ADMIN_KEY and password == SERVER_ADMIN_PASSWORD:
+            session['is_admin_mode'] = True
+            return redirect(url_for('admin_dashboard'))
+        else:
+            return render_template('admin/login.html', error="Invalid Admin Key or Password")
+            
+    return render_template('admin/login.html')
+
+@app.route('/admin-logout')
+def admin_logout():
+    session.pop('is_admin_mode', None)
+    return redirect(url_for('admin_login'))
+
+@app.route('/admin-recovery', methods=['GET', 'POST'])
+def admin_recovery():
+    if request.method == 'POST':
+        recovery_code = request.form.get('recovery_code', '')
+        SERVER_RECOVERY_CODE = os.getenv("ADMIN_RECOVERY_CODE", "backup_recovery_code")
+        
+        if recovery_code == SERVER_RECOVERY_CODE:
+            # Reveal credentials
+            admin_key = os.getenv("ADMIN_KEY", "admin_secret_key")
+            admin_password = os.getenv("ADMIN_PASSWORD", "admin_password123")
+            return render_template('admin/recovery.html', 
+                                   success=True, 
+                                   admin_key=admin_key, 
+                                   admin_password=admin_password)
+        else:
+            return render_template('admin/recovery.html', error="Invalid Recovery Code")
+            
+    return render_template('admin/recovery.html')
+
+@app.route('/admin-emergency-recovery', methods=['GET', 'POST'])
+def admin_emergency_recovery():
+    if request.method == 'POST':
+        admin_name = request.form.get('admin_name', '').strip()
+        admin_dob = request.form.get('admin_dob', '').strip()
+        admin_aadhar = request.form.get('admin_aadhar', '').strip()
+        
+        # Get admin personal info from env
+        STORED_ADMIN_NAME = os.getenv("ADMIN_NAME", "")
+        STORED_ADMIN_DOB = os.getenv("ADMIN_DOB", "")
+        STORED_ADMIN_AADHAR_LAST4 = os.getenv("ADMIN_AADHAR_LAST4", "")
+        
+        # Verify all details match
+        if (admin_name.lower() == STORED_ADMIN_NAME.lower() and 
+            admin_dob == STORED_ADMIN_DOB and 
+            admin_aadhar == STORED_ADMIN_AADHAR_LAST4):
+            
+            # Return only the recovery code from .env
+            existing_recovery_code = os.getenv("ADMIN_RECOVERY_CODE", "")
+            
+            return jsonify({
+                'message': 'Verification successful! Here is your Recovery Code:',
+                'recovery_code': existing_recovery_code,
+                'note': 'Use this code on the Admin Recovery page to reveal your credentials.'
+            }), 200
+        else:
+            return jsonify({'error': 'Personal information does not match our records'}), 401
+    
+    return render_template('admin/emergency_recovery.html')
+
+@app.route('/admin')
+@admin_required
+def admin_dashboard():
+    # Gather statistics
+    user_count = users_collection.count_documents({}) if users_collection is not None else 0
+    chat_count = chats_collection.count_documents({}) if chats_collection is not None else 0
+    
+    return render_template('admin/dashboard.html', 
+                           user_count=user_count, 
+                           chat_count=chat_count)
+
+@app.route('/admin/users')
+@admin_required
+def admin_users():
+    search_query = request.args.get('search', '').strip()
+    
+    query = {}
+    if search_query:
+        query = {"email": {"$regex": search_query, "$options": "i"}}
+        
+    users = []
+    if users_collection is not None:
+        users_cursor = users_collection.find(query).limit(50)
+        for user in users_cursor:
+            user['_id'] = str(user['_id'])
+            users.append(user)
+            
+    return render_template('admin/users.html', users=users, search_query=search_query)
+
+@app.route('/admin/users/<user_id>/reset-password', methods=['POST'])
+@admin_required
+def admin_reset_password(user_id):
+    try:
+        new_password = request.form.get('new_password', '').strip()
+        if not new_password or len(new_password) < 6:
+             return jsonify({'error': 'Password must be at least 6 characters'}), 400
+             
+        hashed_password = generate_password_hash(new_password)
+        
+        if users_collection is not None:
+            result = users_collection.update_one(
+                {"_id": ObjectId(user_id)},
+                {"$set": {"password": hashed_password}}
+            )
+            if result.modified_count > 0:
+                return jsonify({'success': True, 'message': 'Password reset successfully'})
+                
+        return jsonify({'error': 'Failed to reset password'}), 500
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/admin/users/<user_id>/chats')
+@admin_required
+def admin_user_chats(user_id):
+    try:
+        # Fetch user details
+        user = users_collection.find_one({'_id': ObjectId(user_id)})
+        if not user:
+            return "User not found", 404
+            
+        # Fetch all chat messages for this user (sorted by timestamp descending)
+        # Each chat is stored as individual documents with user_message and bot_response
+        chat_messages = list(chats_collection.find({
+            'user_id': user_id
+        }).sort('timestamp', -1))
+        
+        return render_template('admin/user_chats.html', target_user=user, chats=chat_messages)
+    except Exception as e:
+        print(f"Error fetching user chats: {e}")
+        return "Error loading chats", 500
+
+@app.route('/admin/users/<user_id>/delete', methods=['POST'])
+@admin_required
+def admin_delete_user(user_id):
+    try:
+        if users_collection is not None:
+            # Delete user chats content first
+            if chats_collection is not None:
+                chats_collection.delete_many({"user_id": user_id})
+                
+            # Delete user
+            result = users_collection.delete_one({"_id": ObjectId(user_id)})
+            
+            if result.deleted_count > 0:
+                return jsonify({'success': True, 'message': 'User deleted successfully'})
+                
+        return jsonify({'error': 'Failed to delete user'}), 500
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
 # Error handlers
 @app.errorhandler(404)

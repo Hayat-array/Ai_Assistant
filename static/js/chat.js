@@ -126,6 +126,16 @@ window.addEventListener('DOMContentLoaded', async () => {
 
 });
 
+// Clear chat when user leaves the page
+window.addEventListener('beforeunload', async () => {
+    if (window.chat) {
+        const userId = await getUserId();
+        if (userId) {
+            localStorage.removeItem(`currentChat_${userId}`);
+        }
+    }
+});
+
 
 
 // Custom renderer for code blocks
@@ -489,6 +499,7 @@ class ChatInterface {
     constructor() {
 
         this.isTyping = false;
+        this.currentChatId = null;
 
         this.messageHistory = [];
 
@@ -505,6 +516,8 @@ class ChatInterface {
         this.focusInput();
 
         this.setupCopyDelegation();
+
+        this.initFileHandling();
 
         console.log('ChatInterface initialized');
 
@@ -531,8 +544,10 @@ class ChatInterface {
 
 
         // Auto-resize input
-
-        input.addEventListener('input', () => this.autoResize(input));
+        input.addEventListener('input', () => {
+            this.autoResize(input);
+            this.updateSendButtonState();
+        });
 
 
 
@@ -580,6 +595,83 @@ class ChatInterface {
 
         console.log('Event listeners set up');
 
+    }
+
+    initFileHandling() {
+        this.selectedFiles = [];
+        const fileInput = document.getElementById('fileInput');
+        const attachBtn = document.getElementById('attachBtn');
+
+        // Add global access for onClick handlers
+        window.chat = this;
+
+        if (attachBtn && fileInput) {
+            attachBtn.addEventListener('click', () => fileInput.click());
+
+            fileInput.addEventListener('change', (e) => {
+                if (e.target.files.length > 0) {
+                    this.handleFiles(Array.from(e.target.files));
+                    fileInput.value = ''; // Reset input to allow selecting same file again
+                }
+            });
+        }
+    }
+
+    handleFiles(files) {
+        // Add new files to existing selection
+        this.selectedFiles = [...this.selectedFiles, ...files];
+        this.updateFilePreview();
+        this.updateSendButtonState();
+    }
+
+    removeFile(index) {
+        this.selectedFiles.splice(index, 1);
+        this.updateFilePreview();
+        this.updateSendButtonState();
+    }
+
+    updateSendButtonState() {
+        const input = document.getElementById('chatInput');
+        const sendButton = document.getElementById('sendButton');
+
+        if (!input || !sendButton) return;
+
+        const hasText = input.value.trim().length > 0;
+        const hasFiles = this.selectedFiles.length > 0;
+
+        sendButton.disabled = !(hasText || hasFiles);
+    }
+
+    updateFilePreview() {
+        const previewContainer = document.getElementById('filePreview');
+        if (!previewContainer) return;
+
+        previewContainer.innerHTML = '';
+
+        this.selectedFiles.forEach((file, index) => {
+            const chip = document.createElement('div');
+            chip.className = 'file-chip';
+
+            // Icon based on file type
+            let iconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><polyline points="13 2 13 9 20 9"></polyline></svg>';
+
+            if (file.type.startsWith('image/')) {
+                iconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>';
+            }
+
+            chip.innerHTML = `
+                ${iconSvg}
+                <span class="file-chip-name" title="${file.name}">${file.name}</span>
+                <button class="file-chip-remove" onclick="window.chat.removeFile(${index})">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            `;
+
+            previewContainer.appendChild(chip);
+        });
     }
 
 
@@ -789,6 +881,14 @@ class ChatInterface {
 
                 messageContent.appendChild(speakBtn);
 
+                // Add regenerate button for bot messages
+                const regenerateBtn = document.createElement('button');
+                regenerateBtn.className = 'regenerate-btn';
+                regenerateBtn.title = 'Regenerate Response';
+                regenerateBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6"></path><path d="M1 20v-6h6"></path><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg> Regenerate';
+                regenerateBtn.onclick = () => this.regenerateLastResponse(regenerateBtn);
+                messageContent.appendChild(regenerateBtn);
+
             } else {
 
                 // User message - text only usually
@@ -834,6 +934,81 @@ class ChatInterface {
     }
 
 
+
+    async regenerateLastResponse(btn) {
+        if (this.isTyping) return;
+
+        // Find the last user message
+        const lastUserMessageIndex = this.messageHistory.findLastIndex(msg => msg.role === 'user');
+
+        if (lastUserMessageIndex === -1) {
+            console.error('No user message found to regenerate');
+            return;
+        }
+
+        const lastUserMessage = this.messageHistory[lastUserMessageIndex].content;
+
+        // Remove from UI
+        const chatMessages = document.getElementById('chatMessages');
+        // Remove the last message container if it's a bot message
+        const lastMessageContainer = chatMessages.lastElementChild;
+        if (lastMessageContainer && lastMessageContainer.querySelector('.bot-avatar')) {
+            lastMessageContainer.remove();
+        }
+
+        // Update History: keep up to the last user message
+        this.messageHistory = this.messageHistory.slice(0, lastUserMessageIndex + 1);
+
+        // Trigger send message logic manually
+        this.isTyping = true;
+        const sendButton = document.getElementById('sendButton');
+        const input = document.getElementById('chatInput');
+
+        if (input) input.disabled = true;
+        if (sendButton) sendButton.disabled = true;
+        document.body.classList.add('loading');
+
+        this.showTypingIndicator();
+
+        try {
+            // Add a small delay for better UX
+            await new Promise(resolve => setTimeout(resolve, 800 + Math.random() * 1200));
+
+            const response = await fetch('/ask', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ message: lastUserMessage, history: this.messageHistory.slice(0, -1).slice(-10) })
+            });
+
+            if (!response.ok) {
+                if (response.status === 401) {
+                    window.location.href = '/login';
+                    return;
+                }
+                throw new Error(`HTTP ${response.status}`);
+            }
+
+            const data = await response.json();
+            this.removeTypingIndicator();
+
+            const reply = data.reply || data.response || "I apologize, but I couldn't generate a proper response. Could you please try again?";
+
+            this.addMessage('bot', reply);
+
+        } catch (error) {
+            console.error('Error generating response:', error);
+            this.removeTypingIndicator();
+            this.addMessage('bot', "I'm sorry, I encountered an error. Please check your connection and try again.");
+        } finally {
+            this.isTyping = false;
+            if (input) {
+                input.disabled = false;
+                input.focus();
+            }
+            if (sendButton) sendButton.disabled = false;
+            document.body.classList.remove('loading');
+        }
+    }
 
     showTypingIndicator() {
 
@@ -914,62 +1089,77 @@ class ChatInterface {
 
 
     async sendMessage() {
-
         if (this.isTyping) return;
 
-
-
         const input = document.getElementById('chatInput');
-
         const sendButton = document.getElementById('sendButton');
-
         const message = input.value.trim();
 
+        if (!message && this.selectedFiles.length === 0) return;
 
-
-        if (!message) return;
-
-
-
-        this.addMessage('user', message);
-
-
-
+        // Clear input and files immediately
         input.value = '';
+        input.style.height = 'auto'; // Reset height
 
-        input.style.height = 'auto';
+        const filesToSend = [...this.selectedFiles];
+        this.selectedFiles = [];
+        this.updateFilePreview();
 
+        // Add user message to UI
+        if (message) {
+            this.addMessage('user', message);
+        }
 
+        // Add file indicators to UI
+        if (filesToSend.length > 0) {
+            const fileNames = filesToSend.map(f => f.name).join(', ');
+            if (!message) {
+                this.addMessage('user', `Uploaded: ${fileNames}`);
+            }
+        }
 
         this.isTyping = true;
-
         input.disabled = true;
-
         sendButton.disabled = true;
-
         document.body.classList.add('loading');
-
-
 
         this.showTypingIndicator();
 
-
-
         try {
+            let response;
 
+            // Artificial delay for better UX
             await new Promise(resolve => setTimeout(resolve, 800 + Math.random() * 1200));
 
+            if (filesToSend.length > 0) {
+                // Use Multipart/Form-Data for file uploads
+                const formData = new FormData();
+                formData.append('message', message || (filesToSend.length > 0 ? `[Uploaded ${filesToSend.length} files]` : ''));
 
+                // Add conversation history context (if needed by backend, simple append for now)
+                // For this simplistic implementation, we won't send full history with files 
+                // unless we stringify it.
+                // formData.append('history', JSON.stringify(this.messageHistory.slice(-10)));
 
-            const response = await fetch('/ask', {
+                filesToSend.forEach(file => {
+                    formData.append('files', file);
+                });
 
-                method: 'POST',
-
-                headers: { 'Content-Type': 'application/json' },
-
-                body: JSON.stringify({ message, history: this.messageHistory.slice(-10) })
-
-            });
+                response = await fetch('/ask', {
+                    method: 'POST',
+                    body: formData // Content-Type header is auto-set with boundary
+                });
+            } else {
+                // Standard JSON request
+                response = await fetch('/ask', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        message,
+                        history: this.messageHistory.slice(-10)
+                    })
+                });
+            }
 
 
 
@@ -998,6 +1188,11 @@ class ChatInterface {
 
 
             const reply = data.reply || data.response || "I apologize, but I couldn't generate a proper response. Could you please try rephrasing your question?";
+
+            // Update current chat ID if returned (for new chats)
+            if (data.chat_id) {
+                this.currentChatId = data.chat_id;
+            }
 
             this.addMessage('bot', reply);
 
@@ -1055,7 +1250,7 @@ class ChatInterface {
 
             input.disabled = false;
 
-            sendButton.disabled = false;
+            this.updateSendButtonState();
 
             document.body.classList.remove('loading');
 
@@ -1144,6 +1339,21 @@ class ChatInterface {
 
 
         this.messageHistory = [];
+        this.currentChatId = null;
+
+
+        // Clear localStorage chat data
+        getUserId().then(userId => {
+            if (userId) {
+                localStorage.removeItem(`currentChat_${userId}`);
+            }
+        });
+
+        // Clear chat on server
+        fetch('/clear-chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+        }).catch(err => console.error('Error clearing chat:', err));
 
         this.focusInput();
 
@@ -1392,6 +1602,9 @@ function saveChatToStorage() {
 
 
     localStorage.setItem('currentChat', JSON.stringify(messages));
+    if (window.chat) {
+        localStorage.setItem('currentChatId', window.chat.currentChatId || '');
+    }
 
 }
 
@@ -1400,6 +1613,11 @@ function saveChatToStorage() {
 function loadChatFromStorage() {
 
     const savedChat = localStorage.getItem('currentChat');
+    const savedChatId = localStorage.getItem('currentChatId');
+
+    if (savedChatId && window.chat) {
+        window.chat.currentChatId = savedChatId;
+    }
 
     if (savedChat) {
 
@@ -1565,134 +1783,185 @@ function toggleSidebar() {
 
 
 
-async function loadRecentChats() {
+// Delete specific chat
+async function deleteChat(chatId, event) {
+    if (event) {
+        event.stopPropagation();
+    }
+
+    if (!confirm('Are you sure you want to delete this chat?')) {
+        return;
+    }
 
     try {
-
-        const response = await fetch('/chat-history');
-
-        if (!response.ok) return;
-
-
-
-        const data = await response.json();
-
-        const recentChatsContainer = document.getElementById('recentChats');
-
-
-
-        if (!data.chats || data.chats.length === 0) {
-
-            recentChatsContainer.innerHTML = '<div class="chat-item active">No recent chats</div>';
-
-            return;
-
-        }
-
-
-
-        // Clear container
-
-        recentChatsContainer.innerHTML = '';
-
-
-
-        // Display recent chats (limit to 10)
-
-        data.chats.slice(0, 10).forEach((chat, index) => {
-
-            const preview = chat.user_message.substring(0, 40) + (chat.user_message.length > 40 ? '...' : '');
-
-            const chatItem = document.createElement('div');
-
-            chatItem.className = 'chat-item';
-
-            chatItem.textContent = preview;
-
-            chatItem.style.cursor = 'pointer';
-
-
-
-            // Add click handler to load this conversation
-
-            chatItem.addEventListener('click', () => {
-
-                loadChatConversation(chat);
-
-                // Close sidebar after selection
-
-                toggleSidebar();
-
-            });
-
-
-
-            recentChatsContainer.appendChild(chatItem);
-
+        const response = await fetch(`/delete-chat/${chatId}`, {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' }
         });
 
+        if (response.ok) {
+            const chatItem = document.querySelector(`[data-chat-id="${chatId}"]`);
+            if (chatItem) {
+                chatItem.remove();
+            }
+
+            // Check if deleted chat is the current active one
+            if (window.chat && window.chat.currentChatId === chatId) {
+                window.chat.newChat();
+                window.chat.currentChatId = null; // Clear ID
+            }
+
+            // Remove from global allChats array to prevent reappearance in search
+            if (typeof allChats !== 'undefined') {
+                allChats = allChats.filter(chat => chat._id !== chatId);
+            }
+
+            console.log('Chat deleted successfully');
+        } else {
+            const error = await response.json();
+            alert('Failed to delete chat: ' + (error.error || 'Unknown error'));
+        }
     } catch (error) {
-
-        console.error('Error loading recent chats:', error);
-
+        console.error('Error deleting chat:', error);
+        alert('Failed to delete chat. Please try again.');
     }
-
 }
 
+async function loadRecentChats() {
+    try {
+        const response = await fetch('/chat-history');
+        if (!response.ok) return;
 
+        const data = await response.json();
+        const recentChatsContainer = document.getElementById('recentChats');
+
+        if (!data.chats || data.chats.length === 0) {
+            recentChatsContainer.innerHTML = '<div class="chat-item active">No recent chats</div>';
+            allChats = [];
+            return;
+        }
+
+        allChats = data.chats.slice(0, 50);
+        displayFilteredChats(allChats.slice(0, 10));
+
+        // Restore active class if current chat exists
+        if (window.chat && window.chat.currentChatId) {
+            const activeItem = document.querySelector(`[data-chat-id="${window.chat.currentChatId}"]`);
+            if (activeItem) activeItem.classList.add('active');
+        }
+
+    } catch (error) {
+        console.error('Error loading recent chats:', error);
+    }
+}
+
+// Store all chats globally for filtering
+let allChats = [];
+
+// Search function to filter chats
+function searchChats(query) {
+    const recentChatsContainer = document.getElementById('recentChats');
+
+    if (!query || query.trim() === '') {
+        displayFilteredChats(allChats);
+        return;
+    }
+
+    const searchTerm = query.toLowerCase().trim();
+    const filteredChats = allChats.filter(chat =>
+        chat.user_message.toLowerCase().includes(searchTerm) ||
+        (chat.bot_response && chat.bot_response.toLowerCase().includes(searchTerm))
+    );
+
+    displayFilteredChats(filteredChats);
+}
+
+// Display filtered chats
+function displayFilteredChats(chats) {
+    const recentChatsContainer = document.getElementById('recentChats');
+
+    if (!chats || chats.length === 0) {
+        recentChatsContainer.innerHTML = '<div class="chat-item" style="opacity: 0.6; cursor: default;">No results found</div>';
+        return;
+    }
+
+    recentChatsContainer.innerHTML = '';
+
+    chats.forEach((chat) => {
+        const preview = chat.user_message.substring(0, 40) + (chat.user_message.length > 40 ? '...' : '');
+
+        const chatItem = document.createElement('div');
+        chatItem.className = 'chat-item';
+        chatItem.dataset.chatId = chat._id;
+
+        // Mark as active if matches
+        if (window.chat && window.chat.currentChatId === chat._id) {
+            chatItem.classList.add('active');
+        }
+
+        const textSpan = document.createElement('span');
+        textSpan.className = 'chat-item-text';
+        textSpan.textContent = preview;
+        textSpan.style.cursor = 'pointer';
+
+        const deleteBtn = document.createElement('button');
+        deleteBtn.className = 'delete-chat-btn';
+        deleteBtn.title = 'Delete Chat';
+        deleteBtn.innerHTML = `
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="3 6 5 6 21 6"></polyline>
+                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                <line x1="10" y1="11" x2="10" y2="17"></line>
+                <line x1="14" y1="11" x2="14" y2="17"></line>
+            </svg>
+        `;
+
+        textSpan.addEventListener('click', () => {
+            loadChatConversation(chat);
+            toggleSidebar();
+        });
+
+        deleteBtn.addEventListener('click', (e) => {
+            deleteChat(chat._id, e);
+        });
+
+        chatItem.appendChild(textSpan);
+        chatItem.appendChild(deleteBtn);
+        recentChatsContainer.appendChild(chatItem);
+    });
+}
 
 function loadChatConversation(chat) {
-
     if (!window.chat) return;
 
+    // Set current chat ID
+    window.chat.currentChatId = chat._id;
 
-
-    // Clear current chat
+    // Update sidebar styling
+    document.querySelectorAll('.chat-item').forEach(item => item.classList.remove('active'));
+    const activeItem = document.querySelector(`[data-chat-id="${chat._id}"]`);
+    if (activeItem) activeItem.classList.add('active');
 
     const chatMessages = document.getElementById('chatMessages');
-
     chatMessages.innerHTML = '';
 
-
-
-    // Hide welcome screen
-
     const welcomeScreen = document.getElementById('welcomeScreen');
-
     if (welcomeScreen) {
-
         welcomeScreen.style.display = 'none';
-
     }
 
-
-
-    // Add the user message
-
-    window.chat.addMessage('user', chat.user_message);
-
-
-
-    // Add the bot response
+    if (chat.user_message) {
+        window.chat.addMessage('user', chat.user_message);
+    }
 
     if (chat.bot_response) {
-
         window.chat.addMessage('bot', chat.bot_response);
-
     }
 
-
-
-    // Update message history
-
     window.chat.messageHistory = [
-
         { role: 'user', content: chat.user_message },
-
         { role: 'bot', content: chat.bot_response }
-
     ];
-
 }
 
 
@@ -2641,27 +2910,12 @@ function playNotificationSound() {
     if (localStorage.getItem('setting_sound') !== 'true') return;
 
     try {
-        const AudioContext = window.AudioContext || window.webkitAudioContext;
-        if (!AudioContext) return;
-
-        const ctx = new AudioContext();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(880, ctx.currentTime); // A5
-        osc.frequency.exponentialRampToValueAtTime(440, ctx.currentTime + 0.1); // Drop to A4
-
-        gain.gain.setValueAtTime(0.1, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.1);
-
-        osc.start();
-        osc.stop(ctx.currentTime + 0.1);
+        const audio = new Audio('/static/notification-bell-sound.mp3');
+        audio.play().catch(e => {
+            console.warn('Audio play was prevented by browser or file is missing:', e);
+        });
     } catch (e) {
-        console.error('Audio play error', e);
+        console.error('Audio initialization error', e);
     }
 }
 

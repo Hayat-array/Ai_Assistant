@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Emergency Recovery - Admin</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='Assistant.png') }}">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary-color: #f97316;
+            --primary-hover: #ea580c;
+            --bg-color: #fff7ed;
+            --card-bg: #ffffff;
+            --text-color: #1f2937;
+            --text-light: #6b7280;
+            --border-color: #e5e7eb;
+            --danger-color: #ef4444;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #fff7ed 0%, #fed7aa 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+        }
+
+        .container {
+            background: var(--card-bg);
+            padding: 1.5rem;
+            border-radius: 1rem;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+            width: 100%;
+            max-width: 380px;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 1rem;
+        }
+
+        .logo {
+            width: 40px;
+            height: 40px;
+            margin: 0 auto 0.5rem;
+            color: var(--primary-color);
+        }
+
+        h1 {
+            font-size: 1.5rem;
+            color: var(--text-color);
+            margin-bottom: 0.25rem;
+        }
+
+        .subtitle {
+            color: var(--text-light);
+            font-size: 0.8rem;
+        }
+
+        .form-group {
+            margin-bottom: 0.75rem;
+        }
+
+        label {
+            display: block;
+            font-weight: 500;
+            margin-bottom: 0.25rem;
+            color: var(--text-color);
+            font-size: 0.8rem;
+        }
+
+        input {
+            width: 100%;
+            padding: 0.6rem 0.8rem;
+            border: 1px solid var(--border-color);
+            border-radius: 0.5rem;
+            font-size: 0.9rem;
+            transition: all 0.2s;
+            font-family: 'Inter', sans-serif;
+        }
+
+        .btn {
+            width: 100%;
+            padding: 0.75rem;
+            background: var(--primary-color);
+            color: white;
+            border: none;
+            border-radius: 0.5rem;
+            font-weight: 600;
+            font-size: 0.95rem;
+            cursor: pointer;
+            transition: background 0.2s;
+            margin-top: 0.75rem;
+        }
+
+        .info-box {
+            background: #eff6ff;
+            border: 1px solid #bfdbfe;
+            border-radius: 0.5rem;
+            padding: 0.6rem;
+            margin-bottom: 1rem;
+            font-size: 0.8rem;
+            color: #1e40af;
+        }
+    .back-link {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin: 20px 0;
+            padding: 8px 0;
+        }
+    .back-link a {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 14px;
+            font-weight: 500;
+            color: #f97316; /* Orange color */
+            text-decoration: none;
+            padding: 6px 12px;
+            border: 1px solid #f97316;
+            border-radius: 6px;
+            transition: all 0.2s ease;
+            background: rgba(249, 115, 22, 0.05);
+        }
+
+        .back-link a:hover {
+            background: #f97316;
+            color: white;
+            transform: translateY(-1px);
+        }
+
+        .back-link svg {
+            width: 14px;
+            height: 14px;
+            stroke: currentColor;
+            flex-shrink: 0;
+        }
+
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <div class="header">
+            <svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+                <path d="M2 17l10 5 10-5"></path>
+                <path d="M2 12l10 5 10-5"></path>
+            </svg>
+            <h1>Emergency Recovery</h1>
+            <p class="subtitle">Verify your identity to reveal your Recovery Code</p>
+        </div>
+
+        <div class="info-box">
+            🔒 For security, please provide your registered personal information
+        </div>
+
+        <div id="errorMessage" class="alert error"></div>
+        <div id="successMessage" class="alert success"></div>
+
+        <form id="emergencyForm">
+            <div class="form-group">
+                <label for="admin_name">Admin Name</label>
+                <input type="text" id="admin_name" name="admin_name" required placeholder="Enter your full name">
+            </div>
+
+            <div class="form-group">
+                <label for="admin_dob">Date of Birth</label>
+                <input type="date" id="admin_dob" name="admin_dob" required>
+            </div>
+
+            <div class="form-group">
+                <label for="admin_aadhar">Aadhar Number (Last 4 digits)</label>
+                <input type="text" id="admin_aadhar" name="admin_aadhar" required placeholder="XXXX" maxlength="4"
+                    pattern="[0-9]{4}">
+            </div>
+
+            <button type="submit" class="btn">Verify & Reveal Recovery Code</button>
+        </form>
+
+        <div class="back-link">
+            <a href="{{ url_for('admin_recovery') }}">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="19" y1="12" x2="5" y2="12"></line>
+                    <polyline points="12 19 5 12 12 5"></polyline>
+                </svg>
+                Back to Recovery
+            </a>
+        </div>
+    </div>
+
+    <script>
+        function showMessage(message, type) {
+            const errorDiv = document.getElementById('errorMessage');
+            const successDiv = document.getElementById('successMessage');
+
+            errorDiv.style.display = 'none';
+            successDiv.style.display = 'none';
+
+            if (type === 'error') {
+                errorDiv.textContent = message;
+                errorDiv.style.display = 'block';
+            } else {
+                successDiv.innerHTML = message;
+                successDiv.style.display = 'block';
+            }
+        }
+
+        document.getElementById('emergencyForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const formData = new FormData(e.target);
+
+            try {
+                const response = await fetch('/admin-emergency-recovery', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    const credentialsHtml = `
+                        <strong style="font-size: 1.1rem;">${data.message}</strong><br><br>
+                        <div style="background: white; padding: 1.5rem; border-radius: 0.5rem; margin-top: 1rem; text-align: center; border: 2px solid #f97316;">
+                            <strong style="display: block; font-size: 0.75rem; color: #6b7280; text-transform: uppercase; margin-bottom: 0.75rem;">Recovery Code</strong>
+                            <code style="background: #fff7ed; padding: 1rem; border-radius: 0.5rem; display: block; word-break: break-all; font-size: 1.25rem; border: 1px solid #fed7aa; font-weight: 700; color: #f97316; letter-spacing: 1px;">${data.recovery_code}</code>
+                        </div>
+                        <br><strong style="color: #065f46; font-size: 0.875rem;">✅ ${data.note}</strong>
+                    `;
+
+                    showMessage(credentialsHtml, 'success');
+
+                    // Hide form after success
+                    document.getElementById('emergencyForm').style.display = 'none';
+                } else {
+                    showMessage(data.error || 'Verification failed', 'error');
+                }
+            } catch (error) {
+                showMessage('An error occurred. Please try again.', 'error');
+            }
+        });
+
+        // Only allow numbers in Aadhar field
+        document.getElementById('admin_aadhar').addEventListener('input', (e) => {
+            e.target.value = e.target.value.replace(/[^0-9]/g, '');
+        });
+    </script>
+</body>
+
+</html>
