@@ -53,7 +53,7 @@ def add_header(response):
 # Initialize OTP Service
 try:
     otp_service = OTPService(
-        mongo_uri=os.getenv("MONGO_URI_EMAIL"),
+        mongo_uri=os.getenv("MONGO_URI"),
         sender_email=os.getenv("EMAIL_SENDER"),
         app_password=os.getenv("EMAIL_PASSWORD"),
         otp_length=6,
