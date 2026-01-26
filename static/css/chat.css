@@ -1286,8 +1286,8 @@ body.dark-mode .input-wrapper {
 
     /* Input container - Optimized for consistency */
     .input-container {
-        padding: 10px 12px 14px;
-        /* More bottom padding for touch */
+        padding: 10px 12px calc(14px + env(safe-area-inset-bottom));
+        /* More bottom padding for touch + safe area */
     }
 
     .input-wrapper {
