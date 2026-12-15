@@ -8,3 +8,6 @@ venv/
 list_models.py
 models_list.txt
 models.txt
+error.log
+*.log
+.env.local
